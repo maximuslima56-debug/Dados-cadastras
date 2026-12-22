@@ -1446,6 +1446,46 @@
     }
 
     loadRecords();
+    const SUPABASE_URL = "https://ptxtrwihdejjisusxgnt.supabase.co";
+const SUPABASE_KEY = "sb_publishable_u8guHsLGAsezsnP5fB-ofg__N_wYGnZ";
+
+async function salvarRecNoSupabase(recData) {
+  const resp = await fetch(`${SUPABASE_URL}/rest/v1/recs`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "apikey": SUPABASE_KEY,
+      "Authorization": `Bearer ${SUPABASE_KEY}`,
+      "Prefer": "return=representation"
+    },
+    body: JSON.stringify(recData)
+  });
+
+  if (!resp.ok) {
+    const erroTexto = await resp.text();
+    throw new Error(`Erro ao salvar no Supabase: ${erroTexto}`);
+  }
+
+  return await resp.json();
+}
+
+async function buscarRecsNoSupabase() {
+  const resp = await fetch(`${SUPABASE_URL}/rest/v1/recs?order=date.desc`, {
+    method: "GET",
+    headers: {
+      "apikey": SUPABASE_KEY,
+      "Authorization": `Bearer ${SUPABASE_KEY}`
+    }
+  });
+
+  if (!resp.ok) {
+    const erroTexto = await resp.text();
+    throw new Error(`Erro ao buscar RECs no Supabase: ${erroTexto}`);
+  }
+
+  return await resp.json();
+}
+
   </script>
 </body>
 </html>
