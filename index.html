@@ -1261,7 +1261,7 @@
       };
 
       records.unshift(newRecord);
-      persistRecords();
+      persistRecords(newRecord);
       clearForm();
       showToast("REC salvo com sucesso!");
       if (isUnlocked) {
@@ -1487,45 +1487,66 @@
     }
 
     loadRecords();
-    const SUPABASE_URL = "https://ptxtrwihdejjisusxgnt.supabase.co";
-const SUPABASE_KEY = "sb_publishable_u8guHsLGAsezsnP5fB-ofg__N_wYGnZ";
+        const SUPABASE_URL = "https://ptxtrwihdejjisusxgnt.supabase.co";
+    const SUPABASE_KEY = "sb_publishable_u8guHsLGAsezsnP5fB-ofg__N_wYGnZ";
 
-async function salvarRecNoSupabase(recData) {
-  const resp = await fetch(`${SUPABASE_URL}/rest/v1/recs`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "apikey": SUPABASE_KEY,
-      "Authorization": `Bearer ${SUPABASE_KEY}`,
-      "Prefer": "return=representation"
-    },
-    body: JSON.stringify(recData)
-  });
-
-  if (!resp.ok) {
-    const erroTexto = await resp.text();
-    throw new Error(`Erro ao salvar no Supabase: ${erroTexto}`);
-  }
-
-  return await resp.json();
-}
-
-async function buscarRecsNoSupabase() {
-  const resp = await fetch(`${SUPABASE_URL}/rest/v1/recs?order=date.desc`, {
-    method: "GET",
-    headers: {
-      "apikey": SUPABASE_KEY,
-      "Authorization": `Bearer ${SUPABASE_KEY}`
+    function formatarPayloadSupabase(recData) {
+      return {
+        id: recData.id,
+        date: recData.date,
+        created_at: recData.createdAt || "",
+        nome: recData.nome || "",
+        qra_recrutador: recData.qraRecrutador || "",
+        idade: recData.idade || "",
+        numero: recData.numero || "",
+        familia: recData.familia || "",
+        organizacoes: recData.organizacoes || [],
+        faccoes: recData.faccoes || [],
+        mafias: recData.mafias || [],
+        detalhes: recData.detalhes || {},
+        legalidade: recData.legalidade || "",
+        planos_ib: recData.planosIb || "",
+        audio_id: recData.audioId || null
+      };
     }
-  });
 
-  if (!resp.ok) {
-    const erroTexto = await resp.text();
-    throw new Error(`Erro ao buscar RECs no Supabase: ${erroTexto}`);
-  }
+    async function salvarRecNoSupabase(recData) {
+      const payload = formatarPayloadSupabase(recData);
+      const resp = await fetch(`${SUPABASE_URL}/rest/v1/recs`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "apikey": SUPABASE_KEY,
+          "Authorization": `Bearer ${SUPABASE_KEY}`,
+          "Prefer": "return=representation"
+        },
+        body: JSON.stringify(payload)
+      });
 
-  return await resp.json();
-}
+      if (!resp.ok) {
+        const erroTexto = await resp.text();
+        throw new Error(erroTexto);
+      }
+
+      return await resp.json();
+    }
+
+    async function buscarRecsNoSupabase() {
+      const resp = await fetch(`${SUPABASE_URL}/rest/v1/recs?order=date.desc`, {
+        method: "GET",
+        headers: {
+          "apikey": SUPABASE_KEY,
+          "Authorization": `Bearer ${SUPABASE_KEY}`
+        }
+      });
+
+      if (!resp.ok) {
+        const erroTexto = await resp.text();
+        throw new Error(`Erro ao buscar RECs no Supabase: ${erroTexto}`);
+      }
+
+      return await resp.json();
+    }
 
   </script>
 </body>
