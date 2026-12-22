@@ -934,11 +934,34 @@
         }
       } catch (e) {
         records = [];
+        syncRecordsFromSupabase();
       }
     }
+async function syncRecordsFromSupabase() {
+  if (typeof buscarRecsNoSupabase !== "function") return;
+
+  try {
+    const dadosSupabase = await buscarRecsNoSupabase();
+    if (Array.isArray(dadosSupabase) && dadosSupabase.length > 0) {
+      records = dadosSupabase;
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(records));
+      if (typeof renderRecBalance === "function") renderRecBalance();
+      if (typeof renderRecords === "function") renderRecords();
+    }
+  } catch (err) {
+    console.error("Falha ao buscar RECs no Supabase:", err);
+  }
+}
 
     function persistRecords() {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(records));
+        const ultimoRec = records[records.length - 1];
+  if (ultimoRec && typeof salvarRecNoSupabase === "function") {
+    salvarRecNoSupabase(ultimoRec).catch((err) => {
+      console.error("Falha ao sincronizar REC com Supabase:", err);
+    });
+  }
+
     }
 
     function isRecordInPeriod(item, period) {
