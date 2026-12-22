@@ -906,8 +906,7 @@
       const day = String(d.getDate()).padStart(2, "0");
       return `${year}-${month}-${day}`;
     }
-
-    function loadRecords() {
+        function loadRecords() {
       try {
         const raw = localStorage.getItem(STORAGE_KEY);
         if (raw) {
@@ -934,34 +933,53 @@
         }
       } catch (e) {
         records = [];
-        syncRecordsFromSupabase();
+      }
+      syncRecordsFromSupabase();
+    }
+
+    async function syncRecordsFromSupabase() {
+      if (typeof buscarRecsNoSupabase !== "function") return;
+
+      try {
+        const dadosSupabase = await buscarRecsNoSupabase();
+        if (Array.isArray(dadosSupabase) && dadosSupabase.length > 0) {
+          records = dadosSupabase.map((row) => ({
+            id: row.id,
+            date: row.date,
+            createdAt: row.created_at || row.createdAt || "",
+            nome: row.nome || "",
+            qraRecrutador: row.qra_recrutador || row.qraRecrutador || "",
+            idade: row.idade || "Não informada",
+            numero: row.numero || "",
+            familia: row.familia || "",
+            organizacoes: Array.isArray(row.organizacoes) ? row.organizacoes : [],
+            faccoes: Array.isArray(row.faccoes) ? row.faccoes : [],
+            mafias: Array.isArray(row.mafias) ? row.mafias : [],
+            detalhes: row.detalhes && typeof row.detalhes === "object" ? row.detalhes : {},
+            legalidade: row.legalidade || "",
+            planosIb: row.planos_ib || row.planosIb || "",
+            audioId: row.audio_id || row.audioId || null
+          }));
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(records));
+          if (isUnlocked) {
+            if (typeof renderRecBalance === "function") renderRecBalance();
+            if (typeof renderRecords === "function") renderRecords();
+          }
+        }
+      } catch (err) {
+        console.error("Falha ao buscar RECs no Supabase:", err);
       }
     }
-async function syncRecordsFromSupabase() {
-  if (typeof buscarRecsNoSupabase !== "function") return;
 
-  try {
-    const dadosSupabase = await buscarRecsNoSupabase();
-    if (Array.isArray(dadosSupabase) && dadosSupabase.length > 0) {
-      records = dadosSupabase;
+    function persistRecords(recordToSync = null) {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(records));
-      if (typeof renderRecBalance === "function") renderRecBalance();
-      if (typeof renderRecords === "function") renderRecords();
-    }
-  } catch (err) {
-    console.error("Falha ao buscar RECs no Supabase:", err);
-  }
-}
-
-    function persistRecords() {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(records));
-        const ultimoRec = records[records.length - 1];
-  if (ultimoRec && typeof salvarRecNoSupabase === "function") {
-    salvarRecNoSupabase(ultimoRec).catch((err) => {
-      console.error("Falha ao sincronizar REC com Supabase:", err);
-    });
-  }
-
+      const alvo = recordToSync || records[0];
+      if (alvo && typeof salvarRecNoSupabase === "function") {
+        salvarRecNoSupabase(alvo).catch((err) => {
+          console.error("Falha ao sincronizar REC com Supabase:", err);
+          showToast("Salvo no aparelho, mas falhou no Supabase: " + err.message);
+        });
+      }
     }
 
     function isRecordInPeriod(item, period) {
