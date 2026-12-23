@@ -698,6 +698,7 @@
     const STORAGE_KEY = "cadastro_continuo_registros_v9";
     const DB_NAME = "CadastroContinuoAudioDB";
     const STORE_NAME = "audios";
+    const AUDIO_BUCKET = "Audio";
     const CARGOS = ["Cargo 1", "Cargo 2", "Cargo 3", "Cargo 4", "Cargo 5"];
 
     let records = [];
@@ -807,14 +808,12 @@
         document.querySelectorAll(`input[name="${groupName}"]:checked`)
       ).map((el) => el.value);
 
-      // Remove boxes for unchecked items
       Array.from(container.children).forEach((child) => {
         if (!checkedValues.includes(child.dataset.item)) {
           child.remove();
         }
       });
 
-      // Add boxes for newly checked items
       checkedValues.forEach((val) => {
         const box = createDetailBox(groupName, val);
         if (!box.parentElement) {
@@ -900,13 +899,89 @@
       });
     }
 
+    function getExtensionFromMime(mimeType) {
+      const m = String(mimeType || "").toLowerCase();
+      if (m.includes("ogg")) return "ogg";
+      if (m.includes("mp4") || m.includes("m4a")) return "m4a";
+      if (m.includes("mpeg") || m.includes("mp3")) return "mp3";
+      if (m.includes("wav")) return "wav";
+      return "webm";
+    }
+
+    function getAudioPublicUrl(filePath) {
+      if (!filePath) return null;
+      if (/^https?:\/\//i.test(filePath)) return filePath;
+      const cleanPath = String(filePath).replace(/^\/+/, "");
+      return `${SUPABASE_URL}/storage/v1/object/public/${encodeURIComponent(AUDIO_BUCKET)}/${cleanPath}`;
+    }
+
+    function extractStorageFilePath(item) {
+      const candidate = (item && (item.audioPath || item.audioUrl || item.audioId)) || "";
+      if (!candidate) return null;
+      const str = String(candidate);
+      const marker = `/object/public/${AUDIO_BUCKET}/`;
+      const idx = str.indexOf(marker);
+      if (idx !== -1) {
+        return decodeURIComponent(str.slice(idx + marker.length).split("?")[0]);
+      }
+      if (/^https?:\/\//i.test(str)) {
+        return null;
+      }
+      return str.replace(/^\/+/, "");
+    }
+
+    async function uploadAudioToStorage(audioId, blob) {
+      if (!blob || !SUPABASE_URL || !SUPABASE_KEY) return null;
+      const ext = getExtensionFromMime(blob.type);
+      const filePath = `${audioId}.${ext}`;
+      const uploadUrl = `${SUPABASE_URL}/storage/v1/object/${encodeURIComponent(AUDIO_BUCKET)}/${filePath}`;
+
+      const resp = await fetch(uploadUrl, {
+        method: "POST",
+        headers: {
+          "apikey": SUPABASE_KEY,
+          "Authorization": `Bearer ${SUPABASE_KEY}`,
+          "Content-Type": blob.type || "audio/webm",
+          "x-upsert": "true"
+        },
+        body: blob
+      });
+
+      if (!resp.ok) {
+        const erroTexto = await resp.text();
+        throw new Error(`Erro ao enviar áudio para o bucket ${AUDIO_BUCKET}: ${erroTexto}`);
+      }
+
+      return {
+        path: filePath,
+        publicUrl: getAudioPublicUrl(filePath)
+      };
+    }
+
+    async function deleteAudioFromStorage(filePath) {
+      if (!filePath || !SUPABASE_URL || !SUPABASE_KEY) return;
+      const deleteUrl = `${SUPABASE_URL}/storage/v1/object/${encodeURIComponent(AUDIO_BUCKET)}/${filePath}`;
+      const resp = await fetch(deleteUrl, {
+        method: "DELETE",
+        headers: {
+          "apikey": SUPABASE_KEY,
+          "Authorization": `Bearer ${SUPABASE_KEY}`
+        }
+      });
+      if (!resp.ok && resp.status !== 404) {
+        const erroTexto = await resp.text();
+        console.warn("Aviso ao apagar áudio no Storage:", erroTexto);
+      }
+    }
+
     function getLocalIsoDate(d = new Date()) {
       const year = d.getFullYear();
       const month = String(d.getMonth() + 1).padStart(2, "0");
       const day = String(d.getDate()).padStart(2, "0");
       return `${year}-${month}-${day}`;
     }
-        function loadRecords() {
+
+    function loadRecords() {
       try {
         const raw = localStorage.getItem(STORAGE_KEY);
         if (raw) {
@@ -942,24 +1017,29 @@
 
       try {
         const dadosSupabase = await buscarRecsNoSupabase();
-        if (Array.isArray(dadosSupabase) && dadosSupabase.length > 0) {
-          records = dadosSupabase.map((row) => ({
-            id: row.id,
-            date: row.date,
-            createdAt: row.created_at || row.createdAt || "",
-            nome: row.nome || "",
-            qraRecrutador: row.qra_recrutador || row.qraRecrutador || "",
-            idade: row.idade || "Não informada",
-            numero: row.numero || "",
-            familia: row.familia || "",
-            organizacoes: Array.isArray(row.organizacoes) ? row.organizacoes : [],
-            faccoes: Array.isArray(row.faccoes) ? row.faccoes : [],
-            mafias: Array.isArray(row.mafias) ? row.mafias : [],
-            detalhes: row.detalhes && typeof row.detalhes === "object" ? row.detalhes : {},
-            legalidade: row.legalidade || "",
-            planosIb: row.planos_ib || row.planosIb || "",
-            audioId: row.audio_id || row.audioId || null
-          }));
+        if (Array.isArray(dadosSupabase)) {
+          records = dadosSupabase.map((row) => {
+            const rawAudio = row.audio_url || row.audioUrl || row.audio_id || row.audioId || null;
+            const resolvedUrl = rawAudio ? getAudioPublicUrl(rawAudio) : null;
+            return {
+              id: row.id,
+              date: row.date,
+              createdAt: row.created_at || row.createdAt || "",
+              nome: row.nome || "",
+              qraRecrutador: row.qra_recrutador || row.qraRecrutador || "",
+              idade: row.idade || "Não informada",
+              numero: row.numero || "",
+              familia: row.familia || "",
+              organizacoes: Array.isArray(row.organizacoes) ? row.organizacoes : [],
+              faccoes: Array.isArray(row.faccoes) ? row.faccoes : [],
+              mafias: Array.isArray(row.mafias) ? row.mafias : [],
+              detalhes: row.detalhes && typeof row.detalhes === "object" ? row.detalhes : {},
+              legalidade: row.legalidade || "",
+              planosIb: row.planos_ib || row.planosIb || "",
+              audioId: rawAudio,
+              audioUrl: resolvedUrl
+            };
+          });
           localStorage.setItem(STORAGE_KEY, JSON.stringify(records));
           if (isUnlocked) {
             if (typeof renderRecBalance === "function") renderRecBalance();
@@ -1110,6 +1190,7 @@
         } else {
           renderRecBalance();
           renderRecords();
+          syncRecordsFromSupabase();
         }
       }
     });
@@ -1228,13 +1309,30 @@
       const planosIb = planosIbInput.value.trim();
 
       let audioId = null;
+      let audioUrl = null;
+      let audioPath = null;
+
       if (currentAudioBlob) {
-        audioId = "aud_" + Date.now() + "_" + Math.random().toString(36).slice(2, 8);
+        const baseAudioId = "aud_" + Date.now() + "_" + Math.random().toString(36).slice(2, 8);
         try {
-          await saveAudioToDB(audioId, currentAudioBlob);
+          await saveAudioToDB(baseAudioId, currentAudioBlob);
         } catch (err) {
-          showToast("Não foi possível salvar o áudio no armazenamento local.");
-          audioId = null;
+          console.warn("Aviso ao salvar áudio no IndexedDB:", err);
+        }
+
+        try {
+          const uploaded = await uploadAudioToStorage(baseAudioId, currentAudioBlob);
+          if (uploaded && uploaded.publicUrl) {
+            audioId = uploaded.publicUrl;
+            audioUrl = uploaded.publicUrl;
+            audioPath = uploaded.path;
+          } else {
+            audioId = baseAudioId;
+          }
+        } catch (err) {
+          console.error("Erro ao enviar áudio para o Storage:", err);
+          audioId = baseAudioId;
+          showToast("Áudio salvo no aparelho, mas falhou ao enviar para o Storage: " + err.message);
         }
       }
 
@@ -1257,7 +1355,9 @@
         detalhes,
         legalidade,
         planosIb,
-        audioId
+        audioId,
+        audioUrl,
+        audioPath
       };
 
       records.unshift(newRecord);
@@ -1270,7 +1370,7 @@
       }
     });
 
-    function tentarDesbloquear() {
+    async function tentarDesbloquear() {
       if (senhaInput.value.trim() === SENHA_CORRETA) {
         isUnlocked = true;
         senhaError.classList.remove("show");
@@ -1278,6 +1378,7 @@
         recordsArea.style.display = "block";
         renderRecBalance();
         renderRecords();
+        await syncRecordsFromSupabase();
       } else {
         senhaError.classList.add("show");
       }
@@ -1431,6 +1532,9 @@
 
           const planosText = item.planosIb ? item.planosIb : "Não informado";
 
+          const audioSrcAttr = item.audioUrl || (/^https?:\/\//i.test(String(item.audioId || "")) ? item.audioId : "");
+          const hasAudio = Boolean(item.audioId || item.audioUrl);
+
           return `
             <article class="record-card" data-id="${escapeHtml(item.id)}">
               <div class="record-header">
@@ -1438,7 +1542,7 @@
                   <div class="record-name">${escapeHtml(item.nome)}</div>
                   <div class="record-meta">${escapeHtml(item.createdAt || "")}</div>
                 </div>
-                <button type="button" class="btn-danger" data-delete-id="${escapeHtml(item.id)}" data-audio-id="${escapeHtml(item.audioId || "")}">Excluir</button>
+                <button type="button" class="btn-danger" data-delete-id="${escapeHtml(item.id)}" data-audio-id="${escapeHtml(item.audioId || "")}" data-audio-url="${escapeHtml(item.audioUrl || "")}">Excluir</button>
               </div>
               <div class="record-line"><span class="label-muted">QRA / Quem recrutou:</span> ${escapeHtml(qraText)}</div>
               <div class="record-line"><span class="label-muted">Idade:</span> ${escapeHtml(idadeText)}</div>
@@ -1450,8 +1554,8 @@
               <div class="record-line"><span class="label-muted">Qual é a legalidade?:</span> ${escapeHtml(legalidadeText)}</div>
               <div class="record-line"><span class="label-muted">Planos / Motivo de procurar o EB:</span> ${escapeHtml(planosText)}</div>
               ${
-                item.audioId
-                  ? `<audio controls preload="none" data-load-audio="${escapeHtml(item.audioId)}" style="display:block; margin-top:8px; width:100%;"></audio>`
+                hasAudio
+                  ? `<audio controls preload="metadata" src="${escapeHtml(audioSrcAttr)}" data-load-audio="${escapeHtml(item.audioId || "")}" style="display:block; margin-top:8px; width:100%;"></audio>`
                   : `<div class="record-line"><span class="label-muted">Áudio:</span> Sem gravação</div>`
               }
             </article>
@@ -1462,22 +1566,29 @@
       const audioEls = recordsList.querySelectorAll("audio[data-load-audio]");
       for (const audioEl of audioEls) {
         const audioId = audioEl.getAttribute("data-load-audio");
-        const blob = await getAudioFromDB(audioId);
-        if (blob) {
-          audioEl.src = URL.createObjectURL(blob);
+        if (!audioEl.getAttribute("src") && audioId) {
+          const blob = await getAudioFromDB(audioId);
+          if (blob) {
+            audioEl.src = URL.createObjectURL(blob);
+          }
         }
       }
 
-            recordsList.querySelectorAll("button[data-delete-id]").forEach((btn) => {
+      recordsList.querySelectorAll("button[data-delete-id]").forEach((btn) => {
         btn.addEventListener("click", async () => {
           const recId = btn.getAttribute("data-delete-id");
           const audioId = btn.getAttribute("data-audio-id");
+          const audioUrl = btn.getAttribute("data-audio-url");
           records = records.filter((r) => r.id !== recId);
           localStorage.setItem(STORAGE_KEY, JSON.stringify(records));
           if (audioId) {
             try {
               await deleteAudioFromDB(audioId);
             } catch (e) {}
+          }
+          const storagePath = extractStorageFilePath({ audioId, audioUrl });
+          if (storagePath) {
+            await deleteAudioFromStorage(storagePath);
           }
           renderRecBalance();
           renderRecords();
@@ -1492,11 +1603,11 @@
       });
     }
 
-    loadRecords();
-        const SUPABASE_URL = "https://ptxtrwihdejjisusxgnt.supabase.co";
+    const SUPABASE_URL = "https://ptxtrwihdejjisusxgnt.supabase.co";
     const SUPABASE_KEY = "sb_publishable_u8guHsLGAsezsnP5fB-ofg__N_wYGnZ";
 
     function formatarPayloadSupabase(recData) {
+      const audioValue = recData.audioUrl || recData.audioId || null;
       return {
         id: recData.id,
         date: recData.date,
@@ -1512,7 +1623,7 @@
         detalhes: recData.detalhes || {},
         legalidade: recData.legalidade || "",
         planos_ib: recData.planosIb || "",
-        audio_id: recData.audioId || null
+        audio_id: audioValue
       };
     }
 
@@ -1553,6 +1664,7 @@
 
       return await resp.json();
     }
+
     async function excluirRecNoSupabase(recId) {
       if (!recId) return;
       const resp = await fetch(`${SUPABASE_URL}/rest/v1/recs?id=eq.${encodeURIComponent(recId)}`, {
@@ -1570,6 +1682,7 @@
       }
     }
 
+    loadRecords();
   </script>
 </body>
 </html>
