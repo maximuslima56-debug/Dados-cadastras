@@ -1468,20 +1468,26 @@
         }
       }
 
-      recordsList.querySelectorAll("button[data-delete-id]").forEach((btn) => {
+            recordsList.querySelectorAll("button[data-delete-id]").forEach((btn) => {
         btn.addEventListener("click", async () => {
           const recId = btn.getAttribute("data-delete-id");
           const audioId = btn.getAttribute("data-audio-id");
           records = records.filter((r) => r.id !== recId);
-          persistRecords();
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(records));
           if (audioId) {
             try {
               await deleteAudioFromDB(audioId);
             } catch (e) {}
           }
-          showToast("REC removido.");
           renderRecBalance();
           renderRecords();
+          try {
+            await excluirRecNoSupabase(recId);
+            showToast("REC removido do site e do Supabase.");
+          } catch (err) {
+            console.error("Erro ao excluir no Supabase:", err);
+            showToast("Removido do site, mas falhou ao excluir no Supabase.");
+          }
         });
       });
     }
@@ -1546,6 +1552,22 @@
       }
 
       return await resp.json();
+    }
+    async function excluirRecNoSupabase(recId) {
+      if (!recId) return;
+      const resp = await fetch(`${SUPABASE_URL}/rest/v1/recs?id=eq.${encodeURIComponent(recId)}`, {
+        method: "DELETE",
+        headers: {
+          "apikey": SUPABASE_KEY,
+          "Authorization": `Bearer ${SUPABASE_KEY}`,
+          "Prefer": "return=minimal"
+        }
+      });
+
+      if (!resp.ok) {
+        const erroTexto = await resp.text();
+        throw new Error(`Erro ao excluir REC no Supabase: ${erroTexto}`);
+      }
     }
 
   </script>
